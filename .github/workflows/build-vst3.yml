@@ -1,0 +1,54 @@
+name: Build MixAura Vocal Premium VST3
+
+on:
+  push:
+    paths:
+      - 'MixAura-Vocal-Premium-2027-45-PRESETS-FONTE.zip'
+      - '.github/workflows/build-vst3.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-vst3:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source package
+        uses: actions/checkout@v4
+
+      - name: Extract source ZIP
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:GITHUB_WORKSPACE 'MixAura-Vocal-Premium-2027-45-PRESETS-FONTE.zip'
+          if (!(Test-Path $archive)) { throw "Source ZIP not found: $archive" }
+          $extract = Join-Path $env:RUNNER_TEMP 'mixaura-source'
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $cmakeFile = Get-ChildItem -Path $extract -Filter CMakeLists.txt -Recurse | Select-Object -First 1
+          if (!$cmakeFile) { throw 'CMakeLists.txt was not found inside the source ZIP.' }
+          "SOURCE_DIR=$($cmakeFile.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Configure x64 Release
+        run: cmake -S "$env:SOURCE_DIR" -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compile
+        run: cmake --build build --config Release --parallel
+
+      - name: Collect VST3
+        shell: pwsh
+        run: |
+          $plugins = Get-ChildItem -Path build -Filter '*.vst3' -Directory -Recurse
+          if (!$plugins) { throw 'Build finished but no .vst3 bundle was found.' }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          foreach ($plugin in $plugins) {
+            $destination = Join-Path 'dist' $plugin.Name
+            Copy-Item -LiteralPath $plugin.FullName -Destination $destination -Recurse -Force
+          }
+
+      - name: Upload VST3 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MixAura-Vocal-Premium-Windows-x64-VST3
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
