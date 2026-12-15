@@ -3,7 +3,7 @@ name: Build MixAura Vocal Premium VST3
 on:
   push:
     paths:
-      - 'MixAura-Vocal-Premium-2027-45-PRESETS-FONTE.zip'
+      - '*.zip'
       - '.github/workflows/build-vst3.yml'
   workflow_dispatch:
 
@@ -17,15 +17,19 @@ jobs:
       - name: Checkout source package
         uses: actions/checkout@v4
 
-      - name: Extract source ZIP
+      - name: Select and extract uploaded source ZIP
         shell: pwsh
         run: |
-          $archive = Join-Path $env:GITHUB_WORKSPACE 'MixAura-Vocal-Premium-2027-45-PRESETS-FONTE.zip'
-          if (!(Test-Path $archive)) { throw "Source ZIP not found: $archive" }
+          $preferred = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter 'MixAura-Vocal-Premium-2027-AUDITORIA-SONORA-CORRIGIDO-SEM-COMPILAR*.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (!$preferred) {
+            $preferred = Get-Item (Join-Path $env:GITHUB_WORKSPACE 'MixAura-Vocal-Premium-2027-45-PRESETS-FONTE.zip') -ErrorAction SilentlyContinue
+          }
+          if (!$preferred) { throw 'No recognized MixAura source ZIP was found in the repository root.' }
+          Write-Host "Compiling source archive: $($preferred.Name)"
           $extract = Join-Path $env:RUNNER_TEMP 'mixaura-source'
-          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          Expand-Archive -LiteralPath $preferred.FullName -DestinationPath $extract -Force
           $cmakeFile = Get-ChildItem -Path $extract -Filter CMakeLists.txt -Recurse | Select-Object -First 1
-          if (!$cmakeFile) { throw 'CMakeLists.txt was not found inside the source ZIP.' }
+          if (!$cmakeFile) { throw 'CMakeLists.txt was not found inside the selected source ZIP.' }
           "SOURCE_DIR=$($cmakeFile.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Configure x64 Release
